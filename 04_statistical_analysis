@@ -1,0 +1,102 @@
+import os
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.preprocessing import StandardScaler
+from sklearn.decomposition import PCA
+from sklearn.cluster import KMeans
+
+PROCESSED_DIR = "./processed_data"
+INPUT_CSV = os.path.join(PROCESSED_DIR, "dataset_radiomics_final.csv")
+OUTPUT_PLOT = os.path.join(PROCESSED_DIR, "radiomics_clusters_plot.png")
+
+if not os.path.exists(INPUT_CSV):
+    raise FileNotFoundError(f"Master feature sheet not found at {INPUT_CSV}")
+
+# Loading the computed radiomics dataset
+print("Loading master radiomics spreadsheet...")
+df = pd.read_csv(INPUT_CSV)
+
+# Extract features names (excluding the Patient ID column)
+feature_cols = [col for col in df.columns if col != "Patient_ID"]
+X = df[feature_cols].values
+patient_ids = df["Patient_ID"].values
+
+print(f"-> Successfully loaded data from {len(patient_ids)} patients across {len(feature_cols)} radiomic dimensions.")
+
+# Data Standardization 
+# Since features like Contrast and Homogeneity have vastly different ranges,
+# scaling is mathematically required to prevent metric dominance.
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+print("-> Z-score data standardization applied successfully.")
+
+# Dimensionality Reduction via PCA (Principal Component Analysis)
+# Compressing the multidimensional feature space into 2 Principal Components for visual inspection.
+pca = PCA(n_components=2, random_state=42)
+X_pca = pca.fit_transform(X_scaled)
+explained_variance = pca.explained_variance_ratio_
+print(f"-> PCA applied. Variance explained: PC1 = {explained_variance[0]*100:.2f}%, PC2 = {explained_variance[1]*100:.2f}%")
+print(f"   Total variance captured by 2D representation: {np.sum(explained_variance)*100:.2f}%")
+
+# Unsupervised Machine Learning: K-Means Clustering
+# Automatically grouping patients into 2 clusters based on phenotype/textural similarity.
+n_clusters = 2
+kmeans = KMeans(n_clusters=n_clusters, init='k-means++', random_state=42, n_init=10)
+cluster_labels = kmeans.fit_transform(X_scaled)
+df['Cluster_Assignment'] = kmeans.labels_
+
+print("\n=== PATIENT CLUSTERING SUMMARY ===")
+for c in range(n_clusters):
+    cohort_size = np.sum(kmeans.labels_ == c)
+    print(f" Cluster {c} (Phenotype {c+1}): {cohort_size} patients mapped.")
+
+# Saving
+output_updated_csv = os.path.join(PROCESSED_DIR, "dataset_radiomics_clustered.csv")
+df.to_csv(output_updated_csv, index=False)
+print(f"-> Updated cohort profile exported to: {output_updated_csv}")
+
+# Matplotlib Export
+plt.figure(figsize=(10, 7), dpi=300)
+colors = ['#1f77b4', '#ff7f0e'] 
+markers = ['o', 's']
+
+for c in range(n_clusters):
+    cluster_mask = (kmeans.labels_ == c)
+    plt.scatter(
+        X_pca[cluster_mask, 0], 
+        X_pca[cluster_mask, 1],
+        color=colors[c],
+        marker=markers[c],
+        s=100,
+        edgecolor='k',
+        alpha=0.85,
+        label=f'Cluster {c+1} (Phenotypic Subset)'
+    )
+
+# Annotate outliers or representative patients for high-quality data presentation
+for i, txt in enumerate(patient_ids):
+    # Only label specific patients to keep the plot clean (extremes like 027 and 035)
+    if txt in ["LUNG1-027", "LUNG1-035", "LUNG1-001"]:
+        plt.annotate(
+            txt, 
+            (X_pca[i, 0], X_pca[i, 1]), 
+            textcoords="offset points", 
+            xytext=(0,10), 
+            ha='center', 
+            fontsize=9, 
+            weight='bold'
+        )
+
+plt.title("Texture Phenotyping Vector Space via PCA and K-Means", fontsize=14, weight='bold', pad=15)
+plt.xlabel(f"Principal Component 1 ({explained_variance[0]*100:.1f}% Variance Explained)", fontsize=11)
+plt.ylabel(f"Principal Component 2 ({explained_variance[1]*100:.1f}% Variance Explained)", fontsize=11)
+plt.grid(True, linestyle='--', alpha=0.5)
+plt.legend(loc='best', frameon=True, facecolor='white', edgecolor='none')
+plt.tight_layout()
+
+# Saving
+plt.savefig(OUTPUT_PLOT)
+plt.close()
+print(f"\n[+] High-resolution quantitative plot successfully exported to: {OUTPUT_PLOT}")
+print("=========================================================")

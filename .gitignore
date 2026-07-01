@@ -1,0 +1,8 @@
+*.nii.gz 
+*.nii 
+*.dcm 
+*.DCM 
+*.csv 
+manifest-*/ 
+NSCLC-Radiomics/ 
+!*.md
